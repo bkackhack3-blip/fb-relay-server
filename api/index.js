@@ -186,15 +186,26 @@ const PHASE_TO_STATUS = {
   error: 'error',
 };
 
+
+function expiryFromUrl(url) {
+  if (!url) return null;
+  const m = /[?&]oe=([0-9A-Fa-f]{8,})/.exec(String(url));
+  if (!m) return null;
+  const ts = parseInt(m[1], 16);
+  if (!Number.isFinite(ts) || ts < 1600000000) return null;
+  return new Date(ts * 1000).toISOString();
+}
+
 function shapeChannel(ch, st) {
   const phase = st && st.phase ? st.phase : null;
   const status = phase ? (PHASE_TO_STATUS[phase] || ch.status || 'pending') : (ch.status || 'pending');
   const playback = (st && st.playback_url) || ch.fb_url || null;
   const kind = (st && st.playback_kind) || ch.fb_url_kind || '';
   const startedAt = st && st.started_at ? Date.parse(st.started_at) : null;
-  const expiresAt = startedAt && Number.isFinite(startedAt)
-    ? new Date(startedAt + FB_CDN_LIFETIME_MS).toISOString()
-    : (ch.expires_at || null);
+  const expiresAt = expiryFromUrl(playback)
+    || (startedAt && Number.isFinite(startedAt)
+      ? new Date(startedAt + FB_CDN_LIFETIME_MS).toISOString()
+      : (ch.expires_at || null));
   return {
     id: ch.id,
     name: ch.name,
@@ -246,16 +257,21 @@ function newChannelId() {
   return `ch_${crypto.randomBytes(4).toString('hex')}`;
 }
 
+function isFacebookLink(source) {
+  return /^https?:\/\/([a-z0-9.-]+\.)?(facebook\.com|fb\.watch|fb\.com)\//i.test(String(source || ''));
+}
+
 async function startJob(state, ch, settings, durationSeconds) {
   const fbToken = settings.fb_access_token || '';
   const streamKey = settings.fb_stream_key || '';
-  if (!streamKey) {
+  const linkMode = isFacebookLink(ch.source);
+  if (!linkMode && !streamKey) {
     ch.status = 'error';
     ch.last_error = 'FB_STREAM_KEY is not configured in settings or environment';
     addLog(state, ch.id, 'ERROR', ch.last_error);
     return { started: false, error: ch.last_error };
   }
-  if (!fbToken) {
+  if (!linkMode && !fbToken) {
     ch.status = 'error';
     ch.last_error = 'FB_ACCESS_TOKEN is not configured';
     addLog(state, ch.id, 'ERROR', ch.last_error);

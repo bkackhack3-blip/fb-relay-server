@@ -5,8 +5,14 @@ set -uo pipefail
 
 : "${JOB_ID:?JOB_ID missing}"
 : "${SOURCE_URL:?SOURCE_URL missing}"
-: "${STREAM_KEY:?STREAM_KEY missing}"
-: "${FB_TOKEN:?FB_TOKEN missing}"
+IS_FB_LINK=0
+if printf '%s' "$SOURCE_URL" | grep -qiE '^https?://([a-z0-9.-]+\.)?(facebook\.com|fb\.watch|fb\.com)/'; then
+  IS_FB_LINK=1
+fi
+if [ "$IS_FB_LINK" = "0" ]; then
+  : "${STREAM_KEY:?STREAM_KEY missing}"
+  : "${FB_TOKEN:?FB_TOKEN missing}"
+fi
 DURATION="${DURATION_SECONDS:-19800}"      # 5.5h default, under the 6h job cap
 REFRESH_HOURS="${REFRESH_HOURS:-11}"
 REFRESH_SECONDS=$(( REFRESH_HOURS * 3600 ))
@@ -128,6 +134,28 @@ cleanup() {
   fi
 }
 trap cleanup EXIT
+
+if [ "$IS_FB_LINK" = "1" ]; then
+  # Facebook link as the source: resolve it to the signed fbcdn URL and hand
+  # that straight back. No ffmpeg push and no token involved.
+  PHASE="starting"
+  LAST_ERROR=""
+  publish
+  RES=$(python3 scripts/resolve_fb.py "$SOURCE_URL" 2>&1 | tail -1)
+  URL=$(printf '%s' "$RES" | jq -r '.hd // .sd // .dash // empty' 2>/dev/null)
+  if [ -n "$URL" ]; then
+    PLAYBACK_URL="$URL"
+    PLAYBACK_KIND="mp4"
+    PHASE="running"
+    LAST_ERROR=""
+    publish
+    exit 0
+  fi
+  PHASE="error"
+  LAST_ERROR="resolve failed: $(printf '%s' "$RES" | jq -r '.error // .' 2>/dev/null | head -c 300)"
+  publish
+  exit 1
+fi
 
 publish
 
