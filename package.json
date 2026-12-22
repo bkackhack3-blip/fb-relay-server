@@ -1,0 +1,7 @@
+{
+  "name": "fb-relay-server",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Control API + GitHub Actions worker that relays a stream into Facebook Live and returns the fbcdn playback URL",
+  "engines": { "node": "20.x" }
+}
