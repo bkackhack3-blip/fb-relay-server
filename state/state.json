@@ -1,6 +1,38 @@
 {
- "channels": [],
+ "channels": [
+  {
+   "id": "ch_990578c5",
+   "name": "2m",
+   "source": "https://r.eu.cdn-redge.media/livehls/oeu/mt/live/2m_monde/live.livx/playlist.m3u8",
+   "fb_url": null,
+   "fb_url_hls": null,
+   "fb_url_dash": null,
+   "status": "error",
+   "last_error": "FB_STREAM_KEY is not configured in settings or environment",
+   "expires_at": null,
+   "bytes_pushed": 0,
+   "updated_at": "2026-12-22T22:29:56.822Z",
+   "created_at": "2026-12-22T22:29:56.822Z"
+  }
+ ],
  "settings": "",
- "logs": [],
- "createTimes": []
+ "logs": [
+  {
+   "id": 2,
+   "channel_id": "ch_990578c5",
+   "level": "ERROR",
+   "message": "FB_STREAM_KEY is not configured in settings or environment",
+   "created_at": "2026-12-22T22:29:56.822Z"
+  },
+  {
+   "id": 1,
+   "channel_id": "ch_990578c5",
+   "level": "INFO",
+   "message": "Created channel '2m' -> https://r.eu.cdn-redge.media/livehls/oeu/mt/live/2m_monde/live.livx/playlist.m3u8",
+   "created_at": "2026-12-22T22:29:56.822Z"
+  }
+ ],
+ "createTimes": [
+  1797978596822
+ ]
 }
