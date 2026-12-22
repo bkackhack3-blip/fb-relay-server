@@ -1,7 +1,38 @@
 {
- "channels": [],
+ "channels": [
+  {
+   "id": "ch_7d3308e7",
+   "name": "fb link test",
+   "source": "https://www.facebook.com/100079886388462/videos/1154046680854711/",
+   "fb_url": "https://video-iad3-1.xx.fbcdn.net/o1/v/t2/f2/m311/AQOUN_t6mQEAPb0Q33TKMh_s0CIgEEP1Jh6Af917d36Dd_0I-WkO3s2rZh69aFidMiNLQ1oiXvi-2v5a7t3rgsAIjYatZ5ZNtjJq6YSwyoUY31euZte6cYgpBxPKf45YGjUzMKZM5wkdLkmY1z_I7foHMteeEFmj7YY3tK0.mp4?_nc_cat=101&_nc_sid=5e9851&_nc_ht=video-iad3-1.xx.fbcdn.net&_nc_ohc=hx2KPmSQKSgQ7kNvwFWEQpV&efg=eyJ2ZW5jb2RlX3RhZyI6Inhwdl9wcm9ncmVzc2l2ZS5GQUNFQk9PSy4uQzMuNDMyLmRhc2hfbGl2ZV9tZF9mcmFnXzJfdmlkZW8iLCJ4cHZfYXNzZXRfaWQiOjM3NTk3MjAwNTA4NDQ5NzUsImFzc2V0X2FnZV9kYXlzIjowLCJ2aV91c2VjYXNlX2lkIjoxMDEyNSwiZHVyYXRpb25fcyI6MjMsInVybGdlbl9zb3VyY2UiOiJ3d3cifQ%3D%3D&ccb=17-1&vs=e791d9f3f5385e5c&_nc_vs=HBksFQIYeHdhc2xpdmVfZmJfcGVybWFuZW50L0Y5NTYzN0JEMjVGMTRDOUU4RTRDQkU1RTY4QUIwMDBBX3dhc19saXZlX3JlbXV4X2Rhc2hfb2lsX3dpdGhfbGl2ZV90b192b2RfbWFwLXZpZGVvX291dHB1dF9kYXNoLm1wNBUAAsgBEgAVAhh4d2FzbGl2ZV9mYl9wZXJtYW5lbnQvNTMzOTU3RTM1MjkwNEVGRTlBNTQwMTJFN0M1OUQyRDZfd2FzX2xpdmVfcmVtdXhfZGFzaF9vaWxfd2l0aF9saXZlX3RvX3ZvZF9tYXAtYXVkaW9fb3V0cHV0X2Rhc2gubXA0FQICyAESACgAGAAbA4gHdXNlX29pbAExEnByb2dyZXNzaXZlX3JlY2lwZQExEmNvcHlfc2FtcGxlX2dyb3VwcwExFQAAJt6Ur6HB3K0NFQIoAkMzLBdANwhysCDEnBgZZGFzaF9saXZlX21kX2ZyYWdfMl92aWRlbxEAdQJlmp4BAA&_nc_gid=7jQ3KKnXZTjw2oW8wf4RxA&_nc_map=urlgen_bucketless&_nc_zt=28&_nc_enc=U6Sxx_e5eV92p5L0DrB2QpmXUv_cB2rl7UGvaVGisXDQ9uk1gGGplDDvUvX-B6q-e2vEFCV0GQ4ME3axW4zMpuEd0j4DAkeLFAGDtzRsEDIESEbQlAeJFOAa0xM&oh=00_AQUbo6UfYUI5QYON2DtXQYJo_bEmi-pNesCT4XIfIKha4g&oe=6B2CCE09&bitrate=246457&tag=dash_live_md_frag_2_video",
+   "fb_url_hls": null,
+   "fb_url_dash": null,
+   "status": "live",
+   "last_error": null,
+   "expires_at": "2026-12-24T07:47:21.000Z",
+   "bytes_pushed": 0,
+   "updated_at": "2026-12-22T23:10:25.637Z",
+   "created_at": "2026-12-22T23:10:25.341Z",
+   "fb_url_kind": "mp4",
+   "resolved_at": "2026-12-22T23:10:25.637Z"
+  }
+ ],
  "settings": "",
  "logs": [
+  {
+   "id": 8,
+   "channel_id": "ch_7d3308e7",
+   "level": "INFO",
+   "message": "Resolved the Facebook link to a direct playback URL",
+   "created_at": "2026-12-22T23:10:25.637Z"
+  },
+  {
+   "id": 7,
+   "channel_id": "ch_7d3308e7",
+   "level": "INFO",
+   "message": "Created channel 'fb link test' -> https://www.facebook.com/100079886388462/videos/1154046680854711/",
+   "created_at": "2026-12-22T23:10:25.341Z"
+  },
   {
    "id": 6,
    "channel_id": "ch_6b65f9a5",
@@ -47,6 +78,7 @@
  ],
  "createTimes": [
   1797978596822,
-  1797980931151
+  1797980931151,
+  1797981025341
  ]
 }
