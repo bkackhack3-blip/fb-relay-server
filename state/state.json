@@ -1,7 +1,37 @@
 {
- "channels": [],
+ "channels": [
+  {
+   "id": "ch_6b65f9a5",
+   "name": "fb link test",
+   "source": "https://www.facebook.com/100079886388462/videos/1154046680854711/",
+   "fb_url": null,
+   "fb_url_hls": null,
+   "fb_url_dash": null,
+   "status": "pending",
+   "last_error": null,
+   "expires_at": null,
+   "bytes_pushed": 0,
+   "updated_at": "2026-12-22T23:08:51.301Z",
+   "created_at": "2026-12-22T23:08:51.151Z",
+   "job_id": "job_8851f8a1b282"
+  }
+ ],
  "settings": "",
  "logs": [
+  {
+   "id": 5,
+   "channel_id": "ch_6b65f9a5",
+   "level": "INFO",
+   "message": "Spawned relay job job_8851f8a1b282 for https://www.facebook.com/100079886388462/videos/1154046680854711/",
+   "created_at": "2026-12-22T23:08:51.301Z"
+  },
+  {
+   "id": 4,
+   "channel_id": "ch_6b65f9a5",
+   "level": "INFO",
+   "message": "Created channel 'fb link test' -> https://www.facebook.com/100079886388462/videos/1154046680854711/",
+   "created_at": "2026-12-22T23:08:51.151Z"
+  },
   {
    "id": 3,
    "channel_id": "ch_990578c5",
@@ -25,6 +55,7 @@
   }
  ],
  "createTimes": [
-  1797978596822
+  1797978596822,
+  1797980931151
  ]
 }
