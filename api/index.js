@@ -177,6 +177,82 @@ async function loadStatus(channelId) {
   try { return JSON.parse(content); } catch (_) { return null; }
 }
 
+
+/* ---------------- facebook link resolver (public videos, no token) ---------------- */
+
+const FB_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36';
+
+function unescapeFb(s) {
+  return String(s).replace(/\\u0025/g, '%').replace(/\\u0026/g, '&')
+    .replace(/\\u003D/g, '=').replace(/\\\//g, '/').replace(/\\"/g, '"');
+}
+
+async function fetchText(url) {
+  const r = await fetch(url, { headers: { 'User-Agent': FB_UA, 'Accept-Language': 'en-US,en;q=0.9' } });
+  return { status: r.status, text: await r.text() };
+}
+
+function grabFb(html, key) {
+  const m = new RegExp('\\\\?"' + key + '\\\\?":\\\\?"(https:(?:[^"\\\\]|\\\\.)+?)\\\\?"').exec(html);
+  return m ? unescapeFb(m[1]) : null;
+}
+
+async function resolveFacebookLink(source) {
+  const out = { hd: null, sd: null, dash: null, error: null, video_id: null };
+  let vid = null;
+  for (const re of [/\/videos\/(\d{6,})/, /\/reel\/(\d{6,})/, /[?&]v=(\d{6,})/]) {
+    const m = re.exec(source);
+    if (m) { vid = m[1]; break; }
+  }
+  out.video_id = vid;
+  const pages = [];
+  if (vid) pages.push(`https://www.facebook.com/video/embed?video_id=${vid}`);
+  pages.push(`https://www.facebook.com/plugins/video.php?href=${encodeURIComponent(source)}&show_text=false&width=560`);
+  let lastErr = null;
+  for (const page of pages) {
+    let html;
+    try {
+      const res = await fetchText(page);
+      if (res.status >= 400) { lastErr = `HTTP ${res.status} from ${page.includes('embed') ? 'embed' : 'plugin'} page`; continue; }
+      html = res.text;
+    } catch (err) {
+      lastErr = String((err && err.message) || err);
+      continue;
+    }
+    const hd = grabFb(html, 'hd_src');
+    const sd = grabFb(html, 'sd_src');
+    const dm = /<BaseURL>([^<]+)<\/BaseURL>/.exec(unescapeFb(html));
+    if (hd || sd || dm) {
+      out.hd = hd; out.sd = sd; out.dash = dm ? dm[1] : null;
+      return out;
+    }
+    if (html.includes('غير متوفر') || html.includes("isn't available") || html.includes('not available')) {
+      lastErr = 'the video is not public (Facebook says the content is not available)';
+    }
+  }
+  out.error = lastErr || 'could not find a playback URL; if this is a /share/ link, open it once in a browser and use the full video URL';
+  return out;
+}
+
+async function applyLinkResolution(ch) {
+  const r = await resolveFacebookLink(ch.source);
+  const url = r.hd || r.sd || r.dash || null;
+  if (!url) {
+    ch.status = 'error';
+    ch.last_error = r.error || 'could not resolve the Facebook link';
+    ch.updated_at = new Date().toISOString();
+    return false;
+  }
+  ch.fb_url = url;
+  ch.fb_url_kind = r.dash && r.dash === url ? 'dash' : 'mp4';
+  ch.expires_at = expiryFromUrl(url);
+  ch.status = 'live';
+  ch.last_error = null;
+  ch.resolved_at = new Date().toISOString();
+  ch.updated_at = ch.resolved_at;
+  return true;
+}
+
 /* ---------------- channel shaping (matches relay.formatChannelResponse) ---------------- */
 
 const PHASE_TO_STATUS = {
@@ -391,7 +467,13 @@ async function handler(req, res) {
     };
     state.channels.push(ch);
     addLog(state, ch.id, 'INFO', `Created channel '${name}' -> ${source}`);
-    await startJob(state, ch, settings, DEFAULT_DURATION);
+    if (isFacebookLink(source)) {
+      await applyLinkResolution(ch);
+      addLog(state, ch.id, ch.status === 'live' ? 'INFO' : 'ERROR',
+        ch.status === 'live' ? 'Resolved the Facebook link to a direct playback URL' : (ch.last_error || 'resolve failed'));
+    } else {
+      await startJob(state, ch, settings, DEFAULT_DURATION);
+    }
     await saveState(state, sha);
     const st = await loadStatus(ch.id);
     return ok(res, shapeChannel(ch, st), 201);
@@ -430,6 +512,13 @@ async function handler(req, res) {
       await startJob(state, ch, settings, DEFAULT_DURATION);
       await saveState(state, sha);
       return ok(res, shapeChannel(ch, await loadStatus(ch.id)));
+    }
+
+    if (sub === 'refresh' && method === 'POST' && isFacebookLink(ch.source)) {
+      await applyLinkResolution(ch);
+      addLog(state, ch.id, 'INFO', 'Re-resolved the Facebook link');
+      await saveState(state, sha);
+      return ok(res, shapeChannel(ch, null));
     }
 
     if (sub === 'refresh' && method === 'POST') {
