@@ -1,35 +1,47 @@
 'use strict';
 /**
- * fb-relay control API (Vercel, no dependencies).
+ * fb-relay control API — drop-in replacement for the Node/Express server that
+ * ships in the fb-relay Android repo. Same paths, same envelope, same field
+ * names, same X-API-Key rule. The only difference: ffmpeg does not run here.
+ * Every relay is a GitHub Actions run in GH_REPO; the run publishes
+ * status/<channel_id>.json back to the repo and this API reads it.
  *
- * The phone app talks to this API; the API never runs ffmpeg itself. Every
- * "start" dispatches a GitHub Actions run in GH_REPO, and the run publishes
- * status/<channel>.json back to that repo. This API reads it back.
- *
- * Env: API_KEY, GH_TOKEN, GH_REPO (owner/name), STATE_KEY (base64 32 bytes)
+ * Env: API_KEY, GH_TOKEN, GH_REPO (owner/name), STATE_KEY (base64, 32 bytes)
  */
 const crypto = require('crypto');
 
 const GH_API = 'https://api.github.com';
 const DISPATCH_TYPE = 'relay_start';
-const DEFAULT_DURATION = 19800; // 5.5h, under the 6h job cap
+const DEFAULT_DURATION = 19800;   // 5.5h, under the 6h job cap
+const FB_CDN_LIFETIME_MS = 12 * 3600 * 1000;
+const MAX_CHANNELS_PER_HOUR = 10;
 
 const ENV = process.env;
-const API_KEY = ENV.API_KEY || '';
+const API_KEY = (ENV.API_KEY || '').trim();
 const GH_TOKEN = ENV.GH_TOKEN || '';
 const GH_REPO = ENV.GH_REPO || '';
 const STATE_KEY = ENV.STATE_KEY || '';
 const BRANCH = ENV.GH_BRANCH || 'main';
 
-/* ---------- helpers ---------- */
+/* ---------------- response helpers (identical to the Express server) ---------------- */
 
-function send(res, code, body) {
-  res.statusCode = code;
+function sendJson(res, status, body, headers) {
+  res.statusCode = status;
   res.setHeader('Content-Type', 'application/json; charset=utf-8');
-  res.setHeader('Access-Control-Allow-Origin', '*');
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, X-API-Key');
-  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
+  if (headers) for (const [k, v] of Object.entries(headers)) res.setHeader(k, v);
   res.end(JSON.stringify(body));
+}
+function ok(res, data, status = 200) {
+  return sendJson(res, status, { ok: true, data, error: null });
+}
+function fail(res, error, status = 400) {
+  return sendJson(res, status, { ok: false, data: null, error: String(error || 'Unknown error') });
+}
+function sendM3u(res, text, filename, inline) {
+  res.statusCode = 200;
+  res.setHeader('Content-Type', 'audio/x-mpegurl');
+  res.setHeader('Content-Disposition', `${inline ? 'inline' : 'attachment'}; filename="${filename}"`);
+  res.end(text);
 }
 
 async function readBody(req) {
@@ -41,19 +53,18 @@ async function readBody(req) {
   try { return JSON.parse(raw); } catch (_) { return {}; }
 }
 
-function ghHeaders() {
-  return {
-    Authorization: `Bearer ${GH_TOKEN}`,
-    Accept: 'application/vnd.github+json',
-    'X-GitHub-Api-Version': '2022-11-28',
-    'User-Agent': 'fb-relay-api',
-  };
-}
+/* ---------------- GitHub ---------------- */
 
 async function gh(pathname, init = {}) {
   const r = await fetch(`${GH_API}/repos/${GH_REPO}${pathname}`, {
     ...init,
-    headers: { ...ghHeaders(), ...(init.headers || {}) },
+    headers: {
+      Authorization: `Bearer ${GH_TOKEN}`,
+      Accept: 'application/vnd.github+json',
+      'X-GitHub-Api-Version': '2022-11-28',
+      'User-Agent': 'fb-relay-api',
+      ...(init.headers || {}),
+    },
   });
   const text = await r.text();
   let json = null;
@@ -65,18 +76,24 @@ async function readFile(pathname) {
   const r = await gh(`/contents/${pathname}?ref=${BRANCH}`);
   if (!r.ok) return { content: null, sha: null };
   const body = r.json || {};
-  const content = body.content ? Buffer.from(body.content, 'base64').toString('utf8') : null;
-  return { content, sha: body.sha || null };
+  return {
+    content: body.content ? Buffer.from(body.content, 'base64').toString('utf8') : null,
+    sha: body.sha || null,
+  };
 }
 
-async function writeFile(pathname, content, message) {
-  const existing = await readFile(pathname);
+async function writeFile(pathname, content, message, sha) {
   const body = {
     message,
     content: Buffer.from(content, 'utf8').toString('base64'),
     branch: BRANCH,
   };
-  if (existing.sha) body.sha = existing.sha;
+  let existing = sha;
+  if (existing === undefined) {
+    const cur = await readFile(pathname);
+    existing = cur.sha;
+  }
+  if (existing) body.sha = existing;
   const r = await gh(`/contents/${pathname}`, {
     method: 'PUT',
     body: JSON.stringify(body),
@@ -85,48 +102,73 @@ async function writeFile(pathname, content, message) {
   return r.ok;
 }
 
-/* ---------- encrypted settings ---------- */
+/* ---------------- encrypted settings ---------------- */
 
 function keyBytes() {
   const raw = Buffer.from(STATE_KEY, 'base64');
-  if (raw.length === 32) return raw;
-  return crypto.createHash('sha256').update(STATE_KEY).digest();
+  return raw.length === 32 ? raw : crypto.createHash('sha256').update(STATE_KEY).digest();
 }
-
 function seal(obj) {
   const iv = crypto.randomBytes(12);
   const c = crypto.createCipheriv('aes-256-gcm', keyBytes(), iv);
   const enc = Buffer.concat([c.update(Buffer.from(JSON.stringify(obj), 'utf8')), c.final()]);
   return Buffer.concat([iv, c.getAuthTag(), enc]).toString('base64');
 }
-
-function open(payload) {
+function unseal(payload) {
   if (!payload) return {};
   try {
     const buf = Buffer.from(payload, 'base64');
-    const iv = buf.subarray(0, 12);
-    const tag = buf.subarray(12, 28);
-    const enc = buf.subarray(28);
-    const d = crypto.createDecipheriv('aes-256-gcm', keyBytes(), iv);
-    d.setAuthTag(tag);
-    return JSON.parse(Buffer.concat([d.update(enc), d.final()]).toString('utf8'));
+    const d = crypto.createDecipheriv('aes-256-gcm', keyBytes(), buf.subarray(0, 12));
+    d.setAuthTag(buf.subarray(12, 28));
+    return JSON.parse(Buffer.concat([d.update(buf.subarray(28)), d.final()]).toString('utf8'));
   } catch (_) { return {}; }
 }
 
-/* ---------- state ---------- */
+/* ---------------- state ---------------- */
+
+const EMPTY_STATE = { channels: [], settings: '', logs: [], createTimes: [] };
 
 async function loadState() {
-  const { content } = await readFile('state/state.json');
-  if (!content) return { channels: [], settings: '' };
+  const { content, sha } = await readFile('state/state.json');
+  if (!content) return { state: { ...EMPTY_STATE }, sha: null };
   try {
     const parsed = JSON.parse(content);
-    return { channels: parsed.channels || [], settings: parsed.settings || '' };
-  } catch (_) { return { channels: [], settings: '' }; }
+    return { state: { ...EMPTY_STATE, ...parsed }, sha };
+  } catch (_) {
+    return { state: { ...EMPTY_STATE }, sha };
+  }
 }
 
-async function saveState(state) {
-  const body = { channels: state.channels || [], settings: state.settings || '' };
-  return writeFile('state/state.json', JSON.stringify(body, null, 1), 'state: update');
+async function saveState(state, sha) {
+  const body = {
+    channels: state.channels || [],
+    settings: state.settings || '',
+    logs: (state.logs || []).slice(0, 100),
+    createTimes: (state.createTimes || []).slice(-50),
+  };
+  let attempt = 0;
+  let currentSha = sha;
+  while (attempt < 3) {
+    const okWrite = await writeFile('state/state.json', JSON.stringify(body, null, 1), 'state: update', currentSha);
+    if (okWrite) return true;
+    const cur = await readFile('state/state.json');
+    currentSha = cur.sha;
+    attempt += 1;
+  }
+  return false;
+}
+
+function addLog(state, channelId, level, message) {
+  const logs = state.logs || [];
+  const lastId = logs.length ? Number(logs[0].id) || 0 : 0;
+  logs.unshift({
+    id: lastId + 1,
+    channel_id: channelId || null,
+    level,
+    message,
+    created_at: new Date().toISOString(),
+  });
+  state.logs = logs.slice(0, 100);
 }
 
 async function loadStatus(channelId) {
@@ -135,34 +177,55 @@ async function loadStatus(channelId) {
   try { return JSON.parse(content); } catch (_) { return null; }
 }
 
-function publicChannel(ch, status) {
-  const st = status || {};
-  const now = Date.now();
-  let remaining = null;
-  if (st.ends_at) {
-    const end = Date.parse(st.ends_at);
-    if (!Number.isNaN(end)) remaining = Math.max(0, Math.round((end - now) / 1000));
-  }
+/* ---------------- channel shaping (matches relay.formatChannelResponse) ---------------- */
+
+const PHASE_TO_STATUS = {
+  starting: 'pending',
+  running: 'live',
+  ended: 'ended',
+  error: 'error',
+};
+
+function shapeChannel(ch, st) {
+  const phase = st && st.phase ? st.phase : null;
+  const status = phase ? (PHASE_TO_STATUS[phase] || ch.status || 'pending') : (ch.status || 'pending');
+  const playback = (st && st.playback_url) || ch.fb_url || null;
+  const kind = (st && st.playback_kind) || ch.fb_url_kind || '';
+  const startedAt = st && st.started_at ? Date.parse(st.started_at) : null;
+  const expiresAt = startedAt && Number.isFinite(startedAt)
+    ? new Date(startedAt + FB_CDN_LIFETIME_MS).toISOString()
+    : (ch.expires_at || null);
   return {
     id: ch.id,
-    name: ch.name || '',
-    source_url: ch.source_url || '',
-    status: st.phase || ch.status || 'idle',
-    playback_url: st.playback_url || '',
-    playback_kind: st.playback_kind || '',
-    error: st.error || '',
-    job_id: ch.job_id || null,
-    run_id: st.run_id || null,
-    run_url: st.run_url || null,
-    started_at: st.started_at || null,
-    ends_at: st.ends_at || null,
-    elapsed_seconds: st.elapsed_seconds || 0,
-    remaining_seconds: remaining,
-    updated_at: st.updated_at || null,
+    name: ch.name,
+    source: ch.source,
+    fb_url: playback,
+    fb_url_hls: kind === 'hls' ? playback : (ch.fb_url_hls || null),
+    fb_url_dash: kind === 'dash' ? playback : (ch.fb_url_dash || null),
+    status,
+    last_error: (st && st.error) || ch.last_error || null,
+    expires_at: expiresAt,
+    bytes_pushed: (st && st.bytes_pushed) || ch.bytes_pushed || 0,
+    ffmpeg_alive: phase === 'running',
+    running: phase === 'running' || phase === 'starting',
+    updated_at: (st && st.updated_at) || ch.updated_at || null,
   };
 }
 
-/* ---------- GitHub Actions ---------- */
+function pickM3uUrl(ch, format) {
+  if (format === 'hls') return ch.fb_url_hls || ch.fb_url || ch.fb_url_dash || '';
+  if (format === 'dash') return ch.fb_url_dash || ch.fb_url || ch.fb_url_hls || '';
+  return ch.fb_url_hls || ch.fb_url || ch.fb_url_dash || '';
+}
+
+function buildM3uEntry(ch, format) {
+  const url = pickM3uUrl(ch, format);
+  if (!url) return '';
+  const safeName = String(ch.name || ch.id).replace(/[\r\n]/g, ' ');
+  return `#EXTINF:-1 tvg-id="${ch.id}" tvg-name="${safeName}" group-title="fb-relay",${safeName}\n${url}\n`;
+}
+
+/* ---------------- actions ---------------- */
 
 async function dispatch(payload) {
   const r = await gh('/dispatches', {
@@ -179,160 +242,308 @@ async function cancelRun(runId) {
   return r.ok;
 }
 
-/* ---------- routing ---------- */
-
-function parts(req) {
-  const url = new URL(req.url, 'https://x');
-  // vercel.json rewrites every path to /api/index?__path=<original>
-  const original = url.searchParams.get('__path');
-  const pathname = original ? '/' + original : url.pathname;
-  let segs = pathname.split('/').filter(Boolean);
-  if (segs[0] === 'api') segs = segs.slice(1);
-  return { segs, query: url.searchParams };
+function newChannelId() {
+  return `ch_${crypto.randomBytes(4).toString('hex')}`;
 }
 
-async function handle(req, res) {
-  if (req.method === 'OPTIONS') return send(res, 204, {});
-  const { segs, query } = parts(req);
+async function startJob(state, ch, settings, durationSeconds) {
+  const fbToken = settings.fb_access_token || '';
+  const streamKey = settings.fb_stream_key || '';
+  if (!streamKey) {
+    ch.status = 'error';
+    ch.last_error = 'FB_STREAM_KEY is not configured in settings or environment';
+    addLog(state, ch.id, 'ERROR', ch.last_error);
+    return { started: false, error: ch.last_error };
+  }
+  if (!fbToken) {
+    ch.status = 'error';
+    ch.last_error = 'FB_ACCESS_TOKEN is not configured';
+    addLog(state, ch.id, 'ERROR', ch.last_error);
+    return { started: false, error: ch.last_error };
+  }
+  const jobId = `job_${crypto.randomBytes(6).toString('hex')}`;
+  const sent = await dispatch({
+    job_id: jobId,
+    channel_id: ch.id,
+    source_url: ch.source,
+    stream_key: streamKey,
+    fb_token: fbToken,
+    duration_seconds: durationSeconds || DEFAULT_DURATION,
+    refresh_hours: Number(settings.refresh_hours) || 11,
+  });
+  if (!sent) {
+    ch.status = 'error';
+    ch.last_error = 'Could not start the relay job on GitHub Actions';
+    addLog(state, ch.id, 'ERROR', ch.last_error);
+    return { started: false, error: ch.last_error };
+  }
+  ch.job_id = jobId;
+  ch.status = 'pending';
+  ch.last_error = null;
+  ch.updated_at = new Date().toISOString();
+  addLog(state, ch.id, 'INFO', `Spawned relay job ${jobId} for ${ch.source}`);
+  return { started: true, jobId };
+}
+
+async function stopChannel(state, ch) {
+  const st = await loadStatus(ch.id);
+  if (st && st.run_id) await cancelRun(st.run_id);
+  ch.status = 'ended';
+  ch.updated_at = new Date().toISOString();
+}
+
+/* ---------------- router ---------------- */
+
+function route(req) {
+  const url = new URL(req.url, 'https://x');
+  const original = url.searchParams.get('__path');
+  const pathname = original ? '/' + original : url.pathname;
+  return { pathname, query: url.searchParams };
+}
+
+async function handler(req, res) {
+  const { pathname, query } = route(req);
+  const method = req.method || 'GET';
   const body = await readBody(req);
-  const route = segs.join('/');
 
-  if (route === 'health' || route === '') {
-    return send(res, 200, { ok: true, status: 'online', service: 'fb-relay', version: '1.0.0' });
+  // CORS preflight
+  if (method === 'OPTIONS') {
+    res.statusCode = 204;
+    res.setHeader('Access-Control-Allow-Origin', '*');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, X-API-Key');
+    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
+    return res.end();
+  }
+  res.setHeader('Access-Control-Allow-Origin', '*');
+
+  const isWrite = ['POST', 'PUT', 'PATCH', 'DELETE'].includes(method);
+  if (API_KEY && isWrite) {
+    const provided = (req.headers['x-api-key'] || '').toString().trim();
+    if (provided !== API_KEY) {
+      return fail(res, 'Unauthorized: invalid or missing X-API-Key header', 401);
+    }
   }
 
-  const provided = req.headers['x-api-key'] || query.get('api_key') || body.api_key || '';
-  if (API_KEY && provided !== API_KEY) {
-    return send(res, 401, { error: 'unauthorized', message: 'invalid or missing X-API-Key' });
+  if (pathname === '/health' || pathname === '/') {
+    const { state } = await loadState();
+    const uptime = Math.floor(process.uptime());
+    return sendJson(res, 200, {
+      ok: true,
+      uptime,
+      channels: state.channels.length,
+      data: { uptime, channels: state.channels.length },
+      error: null,
+    });
   }
 
-  const state = await loadState();
+  if (pathname === '/api/channels' && method === 'GET') {
+    const { state } = await loadState();
+    const out = [];
+    for (const ch of state.channels) out.push(shapeChannel(ch, await loadStatus(ch.id)));
+    return ok(res, out);
+  }
 
-  // settings
-  if (route === 'settings') {
-    if (req.method === 'GET') {
-      const s = open(state.settings);
-      return send(res, 200, {
-        fb_token_set: !!s.fb_token,
-        stream_key_set: !!s.stream_key,
-        refresh_hours: s.refresh_hours || 11,
+  if (pathname === '/api/channels' && method === 'POST') {
+    const name = String(body.name || '').trim();
+    const source = String(body.source || '').trim();
+    if (!name) return fail(res, 'Channel name is required', 400);
+    if (!/^(https?|rtmp|rtsp):\/\//i.test(source)) {
+      return fail(res, 'Valid source URL (http/https/rtmp/rtsp) is required', 400);
+    }
+    const { state, sha } = await loadState();
+    const now = Date.now();
+    state.createTimes = (state.createTimes || []).filter((t) => now - t < 3600 * 1000);
+    if (state.createTimes.length >= MAX_CHANNELS_PER_HOUR) {
+      return fail(res, 'Rate limit exceeded: max 10 channel creations per hour per IP', 429);
+    }
+    state.createTimes.push(now);
+
+    const settings = unseal(state.settings);
+    const ch = {
+      id: newChannelId(),
+      name,
+      source,
+      fb_url: null,
+      fb_url_hls: null,
+      fb_url_dash: null,
+      status: 'pending',
+      last_error: null,
+      expires_at: null,
+      bytes_pushed: 0,
+      updated_at: new Date().toISOString(),
+      created_at: new Date().toISOString(),
+    };
+    state.channels.push(ch);
+    addLog(state, ch.id, 'INFO', `Created channel '${name}' -> ${source}`);
+    await startJob(state, ch, settings, DEFAULT_DURATION);
+    await saveState(state, sha);
+    const st = await loadStatus(ch.id);
+    return ok(res, shapeChannel(ch, st), 201);
+  }
+
+  const channelMatch = pathname.match(/^\/api\/channels\/([^/]+)(?:\/(status|restart|refresh|m3u))?$/);
+  if (channelMatch) {
+    const id = decodeURIComponent(channelMatch[1]);
+    const sub = channelMatch[2] || '';
+    const { state, sha } = await loadState();
+    const ch = state.channels.find((c) => c.id === id);
+    if (!ch) return fail(res, 'Channel not found', 404);
+
+    if (!sub && method === 'GET') {
+      return ok(res, shapeChannel(ch, await loadStatus(ch.id)));
+    }
+
+    if (sub === 'status' && method === 'GET') {
+      const shaped = shapeChannel(ch, await loadStatus(ch.id));
+      return ok(res, {
+        running: shaped.running,
+        ffmpeg_alive: shaped.ffmpeg_alive,
+        fb_url: shaped.fb_url,
+        fb_url_hls: shaped.fb_url_hls,
+        fb_url_dash: shaped.fb_url_dash,
+        expires_at: shaped.expires_at,
+        last_error: shaped.last_error,
+        bytes_pushed: shaped.bytes_pushed,
+        status: shaped.status,
       });
     }
-    if (req.method === 'POST' || req.method === 'PUT') {
-      const current = open(state.settings);
-      const next = {
-        fb_token: body.fb_token || body.fb_access_token || current.fb_token || '',
-        stream_key: body.stream_key || body.fb_stream_key || current.stream_key || '',
-        refresh_hours: Number(body.refresh_hours || current.refresh_hours || 11),
-      };
-      state.settings = seal(next);
-      await saveState(state);
-      return send(res, 200, { ok: true, fb_token_set: !!next.fb_token, stream_key_set: !!next.stream_key, refresh_hours: next.refresh_hours });
-    }
-  }
 
-  // channel collection
-  if (route === 'channels') {
-    if (req.method === 'GET') {
-      const out = [];
-      for (const ch of state.channels) out.push(publicChannel(ch, await loadStatus(ch.id)));
-      return send(res, 200, { channels: out });
+    if (sub === 'restart' && method === 'POST') {
+      await stopChannel(state, ch);
+      const settings = unseal(state.settings);
+      await startJob(state, ch, settings, DEFAULT_DURATION);
+      await saveState(state, sha);
+      return ok(res, shapeChannel(ch, await loadStatus(ch.id)));
     }
-    if (req.method === 'POST') {
-      const source = body.source_url || body.url || body.source || '';
-      if (!source) return send(res, 400, { error: 'source_url required' });
-      const ch = {
-        id: 'ch' + crypto.randomBytes(4).toString('hex'),
-        name: body.name || source.split('/').pop() || 'channel',
-        source_url: source,
-        status: 'idle',
-        job_id: null,
-        created_at: new Date().toISOString(),
-      };
-      state.channels.push(ch);
-      await saveState(state);
-      return send(res, 201, { channel: publicChannel(ch, null) });
-    }
-  }
 
-  if (segs[0] === 'channels' && segs[1]) {
-    const ch = state.channels.find((c) => c.id === segs[1]);
-    if (!ch) return send(res, 404, { error: 'channel_not_found' });
-    const action = segs[2] || '';
-
-    if (!action && req.method === 'GET') {
-      return send(res, 200, { channel: publicChannel(ch, await loadStatus(ch.id)) });
-    }
-    if (!action && (req.method === 'DELETE')) {
+    if (sub === 'refresh' && method === 'POST') {
+      // A running job re-resolves the Facebook CDN URL every REFRESH_HOURS and
+      // reports it in its status file, so an idle channel is refreshed by
+      // starting a job; a running one answers with the URL it already holds.
       const st = await loadStatus(ch.id);
-      if (st && st.run_id) await cancelRun(st.run_id);
-      state.channels = state.channels.filter((c) => c.id !== ch.id);
-      await saveState(state);
-      return send(res, 200, { ok: true });
-    }
-    if (action === 'status' && req.method === 'GET') {
-      const st = await loadStatus(ch.id);
-      if (!st) return send(res, 200, { channel: publicChannel(ch, null), playback_url: '' });
-      return send(res, 200, { channel: publicChannel(ch, st), playback_url: st.playback_url || '', ...publicChannel(ch, st) });
-    }
-    if (action === 'start' && (req.method === 'POST' || req.method === 'GET')) {
-      const s = open(state.settings);
-      const fbToken = body.fb_token || body.fb_access_token || s.fb_token || '';
-      const streamKey = body.stream_key || body.fb_stream_key || s.stream_key || '';
-      const source = body.source_url || body.url || ch.source_url;
-      if (!fbToken || !streamKey) {
-        return send(res, 400, { error: 'missing_credentials', message: 'Facebook access token and stream key are required' });
+      const phase = st && st.phase;
+      if (phase !== 'running' && phase !== 'starting') {
+        const settings = unseal(state.settings);
+        await startJob(state, ch, settings, DEFAULT_DURATION);
+        addLog(state, ch.id, 'INFO', 'Refresh requested; relay job restarted to re-resolve the FB CDN URL');
+        await saveState(state, sha);
+        return ok(res, shapeChannel(ch, await loadStatus(ch.id)));
       }
-      if (!source) return send(res, 400, { error: 'source_url required' });
-      const jobId = 'job' + crypto.randomBytes(6).toString('hex');
-      const ok = await dispatch({
-        job_id: jobId,
-        channel_id: ch.id,
-        source_url: source,
-        stream_key: streamKey,
-        fb_token: fbToken,
-        duration_seconds: Number(body.duration_seconds || DEFAULT_DURATION),
-        refresh_hours: Number(body.refresh_hours || s.refresh_hours || 11),
-      });
-      if (!ok) return send(res, 502, { error: 'dispatch_failed', message: 'could not start the relay job' });
-      ch.job_id = jobId;
-      ch.status = 'starting';
-      ch.source_url = source;
-      await saveState(state);
-      return send(res, 200, { ok: true, job_id: jobId, status: 'starting', channel: publicChannel(ch, null) });
+      addLog(state, ch.id, 'INFO', 'Refresh requested; the running relay re-resolves the URL on its own schedule');
+      ch.updated_at = new Date().toISOString();
+      await saveState(state, sha);
+      return ok(res, shapeChannel(ch, st));
     }
-    if (action === 'stop' && (req.method === 'POST' || req.method === 'GET')) {
-      const st = await loadStatus(ch.id);
-      const cancelled = st && st.run_id ? await cancelRun(st.run_id) : false;
-      ch.status = 'idle';
-      await saveState(state);
-      return send(res, 200, { ok: true, stopped: true, cancelled_run: cancelled });
+
+    if (sub === 'm3u' && method === 'GET') {
+      const format = String(query.get('format') || '').toLowerCase();
+      const shaped = shapeChannel(ch, await loadStatus(ch.id));
+      return sendM3u(res, `#EXTM3U\n${buildM3uEntry(shaped, format)}`, `${ch.id}.m3u`, true);
+    }
+
+    if (!sub && method === 'DELETE') {
+      await stopChannel(state, ch);
+      state.channels = state.channels.filter((c) => c.id !== id);
+      addLog(state, id, 'INFO', `Deleted channel '${ch.name}'`);
+      await saveState(state, sha);
+      return ok(res, { deleted: id });
     }
   }
 
-  // M3U playlist of everything currently playing
-  if (route === 'playlist.m3u') {
-    const lines = ['#EXTM3U'];
+  if (pathname === '/api/playlist.m3u' && method === 'GET') {
+    const format = String(query.get('format') || '').toLowerCase();
+    const { state } = await loadState();
+    let out = '#EXTM3U\n';
     for (const ch of state.channels) {
-      const st = await loadStatus(ch.id);
-      if (st && st.playback_url) {
-        lines.push(`#EXTINF:-1 tvg-name="${ch.name}",${ch.name}`);
-        lines.push(st.playback_url);
-      }
+      const shaped = shapeChannel(ch, await loadStatus(ch.id));
+      if (shaped.status === 'ended' || shaped.status === 'error') continue;
+      out += buildM3uEntry(shaped, format);
     }
-    res.statusCode = 200;
-    res.setHeader('Content-Type', 'application/vnd.apple.mpegurl; charset=utf-8');
-    res.end(lines.join('\n') + '\n');
-    return;
+    return sendM3u(res, out, 'fb-relay.m3u', false);
   }
 
-  return send(res, 404, { error: 'not_found', path: '/' + route });
+  if (pathname === '/api/settings' && method === 'GET') {
+    const { state } = await loadState();
+    const s = unseal(state.settings);
+    const key = s.fb_stream_key || '';
+    return ok(res, {
+      has_fb_access_token: Boolean(s.fb_access_token),
+      has_fb_stream_key: Boolean(key),
+      stream_key_masked: key ? `${key.slice(0, 4)}***${key.slice(-2)}` : null,
+      refresh_hours: Number(s.refresh_hours) || 11,
+    });
+  }
+
+  if (pathname === '/api/settings' && method === 'POST') {
+    const { state, sha } = await loadState();
+    const current = unseal(state.settings);
+    const next = { ...current };
+    if (typeof body.fb_access_token === 'string' && body.fb_access_token.trim()) {
+      next.fb_access_token = body.fb_access_token.trim();
+    }
+    if (typeof body.fb_stream_key === 'string' && body.fb_stream_key.trim()) {
+      next.fb_stream_key = body.fb_stream_key.trim();
+    }
+    if (body.refresh_hours !== undefined) {
+      next.refresh_hours = Math.min(Math.max(Number(body.refresh_hours) || 11, 1), 24);
+    }
+    state.settings = seal(next);
+    addLog(state, null, 'INFO', 'Updated Facebook Live settings');
+    await saveState(state, sha);
+    const key = next.fb_stream_key || '';
+    return ok(res, {
+      has_fb_access_token: Boolean(next.fb_access_token),
+      has_fb_stream_key: Boolean(key),
+      stream_key_masked: key ? `${key.slice(0, 4)}***${key.slice(-2)}` : null,
+      refresh_hours: Number(next.refresh_hours) || 11,
+    });
+  }
+
+  if (pathname === '/api/settings/test-fb-auth' && method === 'POST') {
+    const { state } = await loadState();
+    const s = unseal(state.settings);
+    const token = String(body.fb_access_token || s.fb_access_token || '').trim();
+    if (!token) return ok(res, { valid: false, message: 'No Facebook Access Token provided' });
+    try {
+      const r = await fetch(`https://graph.facebook.com/v19.0/me?fields=id,name&access_token=${encodeURIComponent(token)}`);
+      const json = await r.json();
+      if (!r.ok || json.error) {
+        return ok(res, { valid: false, message: (json.error && json.error.message) || `HTTP ${r.status}` });
+      }
+      return ok(res, { valid: true, id: json.id, name: json.name, message: `Authenticated as ${json.name || json.id}` });
+    } catch (err) {
+      return ok(res, { valid: false, message: String(err.message || err) });
+    }
+  }
+
+  if (pathname === '/api/settings/test-stream-key' && method === 'POST') {
+    const { state } = await loadState();
+    const s = unseal(state.settings);
+    const key = String(body.fb_stream_key || s.fb_stream_key || '').trim();
+    if (!key) return ok(res, { valid: false, message: 'No Facebook Stream Key configured' });
+    if (key.length < 8 || /\s/.test(key)) {
+      return ok(res, { valid: false, message: 'Stream key format looks invalid (too short or contains spaces)' });
+    }
+    return ok(res, {
+      valid: true,
+      endpoint: `rtmp://live-api-s.facebook.com:443/rtmp/${key.slice(0, 4)}***`,
+      message: 'Stream key format valid; ready for RTMP push',
+    });
+  }
+
+  if (pathname === '/api/logs' && method === 'GET') {
+    const { state } = await loadState();
+    const limit = Math.max(1, Math.min(Number(query.get('limit')) || 100, 500));
+    return ok(res, (state.logs || []).slice(0, limit));
+  }
+
+  return fail(res, 'Not found', 404);
 }
 
 module.exports = async function (req, res) {
   try {
-    await handle(req, res);
+    await handler(req, res);
   } catch (err) {
-    send(res, 500, { error: 'server_error', message: String((err && err.message) || err) });
+    try { fail(res, (err && err.message) || err, 500); } catch (_) { /* already sent */ }
   }
 };

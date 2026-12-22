@@ -39,7 +39,10 @@ write_status() {
   elapsed=$(( now - STARTED ))
   ends_at=$(date -u -d "@$(( STARTED + DURATION ))" +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || echo "")
   run_url="${GITHUB_SERVER_URL:-https://github.com}/${GITHUB_REPOSITORY:-}/actions/runs/${GITHUB_RUN_ID:-}"
+  local bytes
+  bytes=$(( $(grep -oE 'size=[[:space:]]*[0-9]+' "$FFLOG" 2>/dev/null | tail -1 | grep -oE '[0-9]+' || echo 0) * 1024 ))
   jq -n \
+    --argjson bytes_pushed "$bytes" \
     --arg job_id "$JOB_ID" \
     --arg channel_id "$CHANNEL_ID" \
     --arg run_id "${GITHUB_RUN_ID:-}" \
@@ -59,7 +62,7 @@ write_status() {
       phase:$phase, source_url:$source_url, playback_url:$playback_url,
       playback_kind:$playback_kind, live_video_id:$live_video_id, error:$error,
       started_at:$started_at, ends_at:$ends_at, duration_seconds:$duration_seconds,
-      elapsed_seconds:$elapsed_seconds, updated_at:$updated_at}' > "$STATUS_FILE"
+      elapsed_seconds:$elapsed_seconds, bytes_pushed:$bytes_pushed, updated_at:$updated_at}' > "$STATUS_FILE"
 }
 
 commit_status() {
