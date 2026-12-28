@@ -1,7 +1,38 @@
 {
- "channels": [],
+ "channels": [
+  {
+   "id": "ch_67f8177f",
+   "name": "بث",
+   "source": "https://n-2-2.eu.cdn-redge.media/livehls/oeu/mt/live/2m_monde/live.livx/playlist.m3u8",
+   "fb_url": null,
+   "fb_url_hls": null,
+   "fb_url_dash": null,
+   "status": "pending",
+   "last_error": null,
+   "expires_at": null,
+   "bytes_pushed": 0,
+   "updated_at": "2026-12-28T23:05:42.356Z",
+   "created_at": "2026-12-28T23:05:42.200Z",
+   "mode": "push",
+   "job_id": "job_5fddc586aa57"
+  }
+ ],
  "settings": "qhteXiYhxveVezXzCrBPLsw64vH7kXAmnCvrPvFxVYxM7uN9VoMAMm85IhirrEjmON9nCfTuwDmYK3ovL9oW70DnO00H3RC5O1qCaUVeR3gOAr/FmXE0KEc/ig19aCzJioO7IvfQRikoXxKLmKzhvJAR/MXZbWaLHxZn9qTI1w==",
  "logs": [
+  {
+   "id": 6,
+   "channel_id": "ch_67f8177f",
+   "level": "INFO",
+   "message": "Spawned relay job job_5fddc586aa57 for https://n-2-2.eu.cdn-redge.media/livehls/oeu/mt/live/2m_monde/live.livx/playlist.m3u8",
+   "created_at": "2026-12-28T23:05:42.356Z"
+  },
+  {
+   "id": 5,
+   "channel_id": "ch_67f8177f",
+   "level": "INFO",
+   "message": "Created channel 'بث' -> https://n-2-2.eu.cdn-redge.media/livehls/oeu/mt/live/2m_monde/live.livx/playlist.m3u8",
+   "created_at": "2026-12-28T23:05:42.200Z"
+  },
   {
    "id": 4,
    "channel_id": "ch_b08470b2",
@@ -32,6 +63,7 @@
   }
  ],
  "createTimes": [
-  1798498910080
+  1798498910080,
+  1798499142200
  ]
 }
