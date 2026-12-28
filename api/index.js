@@ -307,6 +307,7 @@ const AR_ERRORS = [
 function arError(msg) {
   const raw = String(msg || '').trim();
   if (!raw) return null;
+  if (/[\u0600-\u06FF]/.test(raw)) return raw; // already Arabic, keep it
   for (const [re, text] of AR_ERRORS) {
     if (re.test(raw)) return text || null;
   }
@@ -439,7 +440,7 @@ async function startJob(state, ch, settings, durationSeconds) {
       addLog(state, ch.id, 'INFO', 'Facebook returned a live stream key automatically');
     } else {
       ch.status = 'error';
-      ch.last_error = 'ما قدرناش نجيبو مفتاح البث من فيسبوك: ' + (live.error || '');
+      ch.last_error = 'ما قدرناش نجيبو مفتاح البث من فيسبوك. تحقق من صلاحية التوكن (publish_video) ومن أن الحساب كيقدر يبث مباشر.';
       addLog(state, ch.id, 'ERROR', ch.last_error);
       return { started: false, error: ch.last_error };
     }
