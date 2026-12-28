@@ -1,24 +1,14 @@
 {
- "channels": [
-  {
-   "id": "ch_b08470b2",
-   "name": "بث",
-   "source": "https://edge02.cdn.omxx.net/live/ar/ma/xx/2m/index.m3u8",
-   "fb_url": null,
-   "fb_url_hls": null,
-   "fb_url_dash": null,
-   "status": "pending",
-   "last_error": null,
-   "expires_at": null,
-   "bytes_pushed": 0,
-   "updated_at": "2026-12-28T23:01:50.217Z",
-   "created_at": "2026-12-28T23:01:50.081Z",
-   "mode": "push",
-   "job_id": "job_c3de00985219"
-  }
- ],
+ "channels": [],
  "settings": "qhteXiYhxveVezXzCrBPLsw64vH7kXAmnCvrPvFxVYxM7uN9VoMAMm85IhirrEjmON9nCfTuwDmYK3ovL9oW70DnO00H3RC5O1qCaUVeR3gOAr/FmXE0KEc/ig19aCzJioO7IvfQRikoXxKLmKzhvJAR/MXZbWaLHxZn9qTI1w==",
  "logs": [
+  {
+   "id": 4,
+   "channel_id": "ch_b08470b2",
+   "level": "INFO",
+   "message": "Deleted channel 'بث'",
+   "created_at": "2026-12-28T23:05:40.650Z"
+  },
   {
    "id": 3,
    "channel_id": "ch_b08470b2",
