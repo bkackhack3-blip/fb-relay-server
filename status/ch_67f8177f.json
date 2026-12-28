@@ -3,15 +3,15 @@
   "channel_id": "ch_67f8177f",
   "run_id": "52405023929",
   "run_url": "https://github.com/bkackhack3-blip/fb-relay-server/actions/runs/52405023929",
-  "phase": "starting",
+  "phase": "error",
   "source_url": "https://n-2-2.eu.cdn-redge.media/livehls/oeu/mt/live/2m_monde/live.livx/playlist.m3u8",
   "playback_url": "",
   "playback_kind": "",
   "live_video_id": "",
-  "error": "",
+  "error": "ffmpeg exited: renced [h264 @ 0x556722e591c0] non-existing PPS 0 referenced [h264 @ 0x556722e591c0] no frame! [hls @ 0x5567219c2f00] Could not find codec parameters for stream 5 (Video: h264 ([27][0][0][0] / 0x001B), none): unspecified size Consider increasing the value for the 'analyzeduration' (0) and 'probesize' (5000000) options [rtmp @ 0x556723125a80] Cannot read RTMP handshake response [out#0/flv @ 0x55672312c8c0] Error opening output rtmp://live-api-s.facebook.com:443/rtmp/rtmp: End of file Error opening output file rtmp://live-api-s.facebook.com:443/rtmp/rtmp. Error opening output files: End of file ",
   "started_at": "2026-12-28T23:06:08Z",
   "ends_at": "2026-12-29T04:36:08Z",
   "duration_seconds": 19800,
-  "elapsed_seconds": 0,
-  "updated_at": "2026-12-28T23:06:08Z"
+  "elapsed_seconds": 9,
+  "updated_at": "2026-12-28T23:06:17Z"
 }
