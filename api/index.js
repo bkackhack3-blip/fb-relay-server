@@ -253,6 +253,54 @@ async function applyLinkResolution(ch) {
   return true;
 }
 
+
+/* ---------------- facebook RTMP target + Arabic errors ---------------- */
+
+const FB_RTMP_DEFAULT = 'rtmp://live-api-s.facebook.com:443/rtmp';
+
+function parseRtmpTarget(raw) {
+  const s = String(raw || '').trim();
+  if (!s) return { key: '', ingest: '', host: '', full: false };
+  if (/^rtmps?:\/\//i.test(s)) {
+    const m = /^rtmps?:\/\/([^/]+)\/(?:rtmp\/)?(.+)$/i.exec(s);
+    if (m) {
+      const host = m[1];
+      const key = m[2].replace(/\/+$/, '');
+      return { key, ingest: s, host, full: true };
+    }
+    return { key: '', ingest: s, host: '', full: true };
+  }
+  return { key: s, ingest: `${FB_RTMP_DEFAULT}/${s}`, host: 'live-api-s.facebook.com', full: false };
+}
+
+const AR_ERRORS = [
+  [/FB_STREAM_KEY is not configured/i, 'مفتاح البث ديال فيسبوك ما مسجلش. دخلو ف الإعدادات (Facebook Live Stream Key).'],
+  [/invalid or missing target|invalid target/i, 'مفتاح البث اللي دخلتيه ماشي صالح. عاود كوبي الرابط كامل من Live Producer.'],
+  [/source_invalid|Source returned HTTP 404/i, 'رابط المصدر ما لقيناهش (404). تحقق من الرابط.'],
+  [/Invalid data found|moov atom not found|could not find codec/i, 'رابط المصدر ماشي بث صالح. خاصو يكون .m3u8 ولا .mpd ولا فيديو مباشر.'],
+  [/401|403|Unauthorized|Forbidden/i, 'المصدر رفض الاتصال. خاصو يكون رابط عمومي بلا تسجيل.'],
+  [/Connection refused|timed out|Name or service not known|No route to host|Network is unreachable/i, 'ما قدرناش نوصلو للمصدر. تحقق من الرابط ومن الإنترنت.'],
+  [/Failed to connect|Server error|I\/O error|rtmp/i, 'فيسبوك رفض الاتصال. تحقق من مفتاح البث ومن أن Live Producer مفتوح.'],
+  [/no live video found on this token|OAuthException|access token/i, ''],
+];
+
+function arError(msg) {
+  const raw = String(msg || '').trim();
+  if (!raw) return null;
+  for (const [re, text] of AR_ERRORS) {
+    if (re.test(raw)) return text || null;
+  }
+  return 'ما قدرناش نشغلو البث. تحقق من رابط المصدر ومن مفتاح البث ديال فيسبوك.';
+}
+
+async function fetchRunState(runId) {
+  if (!runId) return null;
+  const r = await gh(`/actions/runs/${runId}`);
+  if (!r.ok) return null;
+  const j = r.json || {};
+  return { status: j.status || null, conclusion: j.conclusion || null };
+}
+
 /* ---------------- channel shaping (matches relay.formatChannelResponse) ---------------- */
 
 const PHASE_TO_STATUS = {
@@ -272,9 +320,18 @@ function expiryFromUrl(url) {
   return new Date(ts * 1000).toISOString();
 }
 
-function shapeChannel(ch, st) {
+function shapeChannel(ch, st, run) {
   const phase = st && st.phase ? st.phase : null;
-  const status = phase ? (PHASE_TO_STATUS[phase] || ch.status || 'pending') : (ch.status || 'pending');
+  let status = phase ? (PHASE_TO_STATUS[phase] || ch.status || 'pending') : (ch.status || 'pending');
+  if (ch.mode !== 'link') {
+    // A push channel's truth is the Actions run, not the worker's own phase:
+    // the worker marks "error" whenever the Graph lookup fails, even while the
+    // stream is pushing fine.
+    if (run && run.status === 'queued') status = 'starting';
+    else if (run && run.status === 'in_progress') status = 'live';
+    else if (run && run.status === 'completed') status = run.conclusion === 'success' ? 'ended' : 'error';
+    else if (!run && status === 'pending') status = 'starting';
+  }
   const playback = (st && st.playback_url) || ch.fb_url || null;
   const kind = (st && st.playback_kind) || ch.fb_url_kind || '';
   const startedAt = st && st.started_at ? Date.parse(st.started_at) : null;
@@ -290,7 +347,7 @@ function shapeChannel(ch, st) {
     fb_url_hls: kind === 'hls' ? playback : (ch.fb_url_hls || null),
     fb_url_dash: kind === 'dash' ? playback : (ch.fb_url_dash || null),
     status,
-    last_error: (st && st.error) || ch.last_error || null,
+    last_error: arError((st && st.error) || ch.last_error || ''),
     expires_at: expiresAt,
     bytes_pushed: (st && st.bytes_pushed) || ch.bytes_pushed || 0,
     ffmpeg_alive: phase === 'running',
@@ -310,6 +367,12 @@ function buildM3uEntry(ch, format) {
   if (!url) return '';
   const safeName = String(ch.name || ch.id).replace(/[\r\n]/g, ' ');
   return `#EXTINF:-1 tvg-id="${ch.id}" tvg-name="${safeName}" group-title="fb-relay",${safeName}\n${url}\n`;
+}
+
+async function shapeChannelLive(ch) {
+  const st = await loadStatus(ch.id);
+  const run = ch.mode === 'link' ? null : await fetchRunState(st && st.run_id);
+  return shapeChannel(ch, st, run);
 }
 
 /* ---------------- actions ---------------- */
@@ -341,15 +404,10 @@ async function startJob(state, ch, settings, durationSeconds) {
   const fbToken = settings.fb_access_token || '';
   const streamKey = settings.fb_stream_key || '';
   const linkMode = isFacebookLink(ch.source);
-  if (!linkMode && !streamKey) {
+  const target = parseRtmpTarget(streamKey);
+  if (!linkMode && !target.key) {
     ch.status = 'error';
     ch.last_error = 'FB_STREAM_KEY is not configured in settings or environment';
-    addLog(state, ch.id, 'ERROR', ch.last_error);
-    return { started: false, error: ch.last_error };
-  }
-  if (!linkMode && !fbToken) {
-    ch.status = 'error';
-    ch.last_error = 'FB_ACCESS_TOKEN is not configured';
     addLog(state, ch.id, 'ERROR', ch.last_error);
     return { started: false, error: ch.last_error };
   }
@@ -358,8 +416,8 @@ async function startJob(state, ch, settings, durationSeconds) {
     job_id: jobId,
     channel_id: ch.id,
     source_url: ch.source,
-    stream_key: streamKey,
-    fb_token: fbToken,
+    stream_key: linkMode ? '' : target.key,
+    fb_token: fbToken || 'none',
     duration_seconds: durationSeconds || DEFAULT_DURATION,
     refresh_hours: Number(settings.refresh_hours) || 11,
   });
@@ -431,7 +489,7 @@ async function handler(req, res) {
   if (pathname === '/api/channels' && method === 'GET') {
     const { state } = await loadState();
     const out = [];
-    for (const ch of state.channels) out.push(shapeChannel(ch, await loadStatus(ch.id)));
+    for (const ch of state.channels) out.push(await shapeChannelLive(ch));
     return ok(res, out);
   }
 
@@ -464,6 +522,7 @@ async function handler(req, res) {
       bytes_pushed: 0,
       updated_at: new Date().toISOString(),
       created_at: new Date().toISOString(),
+      mode: isFacebookLink(source) ? 'link' : 'push',
     };
     state.channels.push(ch);
     addLog(state, ch.id, 'INFO', `Created channel '${name}' -> ${source}`);
@@ -475,8 +534,7 @@ async function handler(req, res) {
       await startJob(state, ch, settings, DEFAULT_DURATION);
     }
     await saveState(state, sha);
-    const st = await loadStatus(ch.id);
-    return ok(res, shapeChannel(ch, st), 201);
+    return ok(res, await shapeChannelLive(ch), 201);
   }
 
   const channelMatch = pathname.match(/^\/api\/channels\/([^/]+)(?:\/(status|restart|refresh|m3u))?$/);
@@ -488,11 +546,11 @@ async function handler(req, res) {
     if (!ch) return fail(res, 'Channel not found', 404);
 
     if (!sub && method === 'GET') {
-      return ok(res, shapeChannel(ch, await loadStatus(ch.id)));
+      return ok(res, await shapeChannelLive(ch));
     }
 
     if (sub === 'status' && method === 'GET') {
-      const shaped = shapeChannel(ch, await loadStatus(ch.id));
+      const shaped = await shapeChannelLive(ch);
       return ok(res, {
         running: shaped.running,
         ffmpeg_alive: shaped.ffmpeg_alive,
@@ -511,7 +569,7 @@ async function handler(req, res) {
       const settings = unseal(state.settings);
       await startJob(state, ch, settings, DEFAULT_DURATION);
       await saveState(state, sha);
-      return ok(res, shapeChannel(ch, await loadStatus(ch.id)));
+      return ok(res, await shapeChannelLive(ch));
     }
 
     if (sub === 'refresh' && method === 'POST' && isFacebookLink(ch.source)) {
@@ -526,23 +584,24 @@ async function handler(req, res) {
       // reports it in its status file, so an idle channel is refreshed by
       // starting a job; a running one answers with the URL it already holds.
       const st = await loadStatus(ch.id);
-      const phase = st && st.phase;
-      if (phase !== 'running' && phase !== 'starting') {
+      const run = await fetchRunState(st && st.run_id);
+      const active = run && (run.status === 'queued' || run.status === 'in_progress');
+      if (!active) {
         const settings = unseal(state.settings);
         await startJob(state, ch, settings, DEFAULT_DURATION);
-        addLog(state, ch.id, 'INFO', 'Refresh requested; relay job restarted to re-resolve the FB CDN URL');
+        addLog(state, ch.id, 'INFO', 'Refresh requested; relay job restarted');
         await saveState(state, sha);
-        return ok(res, shapeChannel(ch, await loadStatus(ch.id)));
+        return ok(res, await shapeChannelLive(ch));
       }
       addLog(state, ch.id, 'INFO', 'Refresh requested; the running relay re-resolves the URL on its own schedule');
       ch.updated_at = new Date().toISOString();
       await saveState(state, sha);
-      return ok(res, shapeChannel(ch, st));
+      return ok(res, shapeChannel(ch, st, run));
     }
 
     if (sub === 'm3u' && method === 'GET') {
       const format = String(query.get('format') || '').toLowerCase();
-      const shaped = shapeChannel(ch, await loadStatus(ch.id));
+      const shaped = await shapeChannelLive(ch);
       return sendM3u(res, `#EXTM3U\n${buildM3uEntry(shaped, format)}`, `${ch.id}.m3u`, true);
     }
 
@@ -560,7 +619,7 @@ async function handler(req, res) {
     const { state } = await loadState();
     let out = '#EXTM3U\n';
     for (const ch of state.channels) {
-      const shaped = shapeChannel(ch, await loadStatus(ch.id));
+      const shaped = await shapeChannelLive(ch);
       if (shaped.status === 'ended' || shaped.status === 'error') continue;
       out += buildM3uEntry(shaped, format);
     }
@@ -587,7 +646,12 @@ async function handler(req, res) {
       next.fb_access_token = body.fb_access_token.trim();
     }
     if (typeof body.fb_stream_key === 'string' && body.fb_stream_key.trim()) {
-      next.fb_stream_key = body.fb_stream_key.trim();
+      const t = parseRtmpTarget(body.fb_stream_key);
+      if (!t.key) {
+        return fail(res, 'Facebook target looks wrong: paste the RTMP URL and stream key from Live Producer', 400);
+      }
+      next.fb_stream_key = t.key;
+      next.fb_ingest = t.ingest;
     }
     if (body.refresh_hours !== undefined) {
       next.refresh_hours = Math.min(Math.max(Number(body.refresh_hours) || 11, 1), 24);
