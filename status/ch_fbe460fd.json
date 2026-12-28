@@ -3,15 +3,15 @@
   "channel_id": "ch_fbe460fd",
   "run_id": "52389140822",
   "run_url": "https://github.com/bkackhack3-blip/fb-relay-server/actions/runs/52389140822",
-  "phase": "starting",
+  "phase": "error",
   "source_url": "https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8",
   "playback_url": "",
   "playback_kind": "",
   "live_video_id": "",
-  "error": "",
+  "error": "ffmpeg exited: [rtmp @ 0x557e24cb4ac0] Cannot read RTMP handshake response [out#0/flv @ 0x557e24f31380] Error opening output rtmp://live-api-s.facebook.com:443/rtmp/FB-1234567890-abcdefghij: End of file Error opening output file rtmp://live-api-s.facebook.com:443/rtmp/FB-1234567890-abcdefghij. Error opening output files: End of file ",
   "started_at": "2026-12-28T21:27:46Z",
   "ends_at": "2026-12-29T02:57:46Z",
   "duration_seconds": 19800,
-  "elapsed_seconds": 0,
-  "updated_at": "2026-12-28T21:27:46Z"
+  "elapsed_seconds": 9,
+  "updated_at": "2026-12-28T21:27:55Z"
 }
