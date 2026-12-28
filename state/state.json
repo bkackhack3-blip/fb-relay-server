@@ -15,10 +15,40 @@
    "created_at": "2026-12-28T23:36:42.564Z",
    "mode": "push",
    "job_id": "job_657bd5f3933b"
+  },
+  {
+   "id": "ch_75900383",
+   "name": "بث",
+   "source": "https://n-2-2.eu.cdn-redge.media/livehls/oeu/mt/live/2m_monde/live.livx/playlist.m3u8?bitrate=692000&audioId=1&videoId=16",
+   "fb_url": null,
+   "fb_url_hls": null,
+   "fb_url_dash": null,
+   "status": "pending",
+   "last_error": null,
+   "expires_at": null,
+   "bytes_pushed": 0,
+   "updated_at": "2026-12-28T23:38:36.415Z",
+   "created_at": "2026-12-28T23:38:35.624Z",
+   "mode": "push",
+   "job_id": "job_a07a9c5cc98b"
   }
  ],
  "settings": "VfIw2/8JpUS2YMxv6hPWYew4WtRB4VIT2fTgcU/pLEsvaUt4Zyq77E/0vJNOEMg08+4aDp/wYjyB1D9Mz3eyXwxOsLJECibwNdA1z6sB/tMmU5okwpVYX/3wjMvvSej7c3f28viNeKRKy8W58ghhFXNIiMdNn78Lth8jh54IdA==",
  "logs": [
+  {
+   "id": 12,
+   "channel_id": "ch_75900383",
+   "level": "INFO",
+   "message": "Spawned relay job job_a07a9c5cc98b for https://n-2-2.eu.cdn-redge.media/livehls/oeu/mt/live/2m_monde/live.livx/playlist.m3u8?bitrate=692000&audioId=1&videoId=16",
+   "created_at": "2026-12-28T23:38:36.415Z"
+  },
+  {
+   "id": 11,
+   "channel_id": "ch_75900383",
+   "level": "INFO",
+   "message": "Created channel 'بث' -> https://n-2-2.eu.cdn-redge.media/livehls/oeu/mt/live/2m_monde/live.livx/playlist.m3u8?bitrate=692000&audioId=1&videoId=16",
+   "created_at": "2026-12-28T23:38:35.624Z"
+  },
   {
    "id": 10,
    "channel_id": null,
@@ -93,6 +123,7 @@
  "createTimes": [
   1798498910080,
   1798499142200,
-  1798501002563
+  1798501002563,
+  1798501115623
  ]
 }
