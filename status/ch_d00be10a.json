@@ -3,15 +3,15 @@
   "channel_id": "ch_d00be10a",
   "run_id": "52409758372",
   "run_url": "https://github.com/bkackhack3-blip/fb-relay-server/actions/runs/52409758372",
-  "phase": "starting",
+  "phase": "error",
   "source_url": "https://n-2-2.eu.cdn-redge.media/livehls/oeu/mt/live/2m_monde/live.livx/playlist.m3u8?bitrate=692000&audioId=1&videoId=16",
   "playback_url": "",
   "playback_kind": "",
   "live_video_id": "",
-  "error": "",
+  "error": "ffmpeg exited: mime type is not rfc8216 compliant [rtmp @ 0x55f5d7ce1340] Cannot read RTMP handshake response [out#0/flv @ 0x55f5d858d200] Error opening output rtmp://live-api-s.facebook.com:443/rtmp/rtmp: End of file Error opening output file rtmp://live-api-s.facebook.com:443/rtmp/rtmp. Error opening output files: End of file ",
   "started_at": "2026-12-28T23:37:07Z",
   "ends_at": "2026-12-29T05:07:07Z",
   "duration_seconds": 19800,
-  "elapsed_seconds": 0,
-  "updated_at": "2026-12-28T23:37:07Z"
+  "elapsed_seconds": 10,
+  "updated_at": "2026-12-28T23:37:17Z"
 }
