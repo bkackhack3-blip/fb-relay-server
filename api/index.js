@@ -325,10 +325,13 @@ function shapeChannel(ch, st, run) {
   let status = phase ? (PHASE_TO_STATUS[phase] || ch.status || 'pending') : (ch.status || 'pending');
   if (ch.mode !== 'link') {
     // A push channel's truth is the Actions run, not the worker's own phase:
-    // the worker marks "error" whenever the Graph lookup fails, even while the
-    // stream is pushing fine.
+    // the worker marks "error" whenever the Graph lookup fails (it does that
+    // every time when no Facebook token is configured) even while ffmpeg is
+    // pushing fine. Only a non-token error should turn the channel red.
+    const errText = (st && st.error) || '';
+    const tokenOnly = /live video found on this token|OAuthException|access token|Graph API/i.test(errText);
     if (run && run.status === 'queued') status = 'starting';
-    else if (run && run.status === 'in_progress') status = 'live';
+    else if (run && run.status === 'in_progress') status = (phase === 'error' && !tokenOnly) ? 'error' : 'live';
     else if (run && run.status === 'completed') status = run.conclusion === 'success' ? 'ended' : 'error';
     else if (!run && status === 'pending') status = 'starting';
   }
