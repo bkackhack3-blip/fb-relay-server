@@ -3,15 +3,15 @@
   "channel_id": "ch_b08470b2",
   "run_id": "52404416479",
   "run_url": "https://github.com/bkackhack3-blip/fb-relay-server/actions/runs/52404416479",
-  "phase": "starting",
+  "phase": "error",
   "source_url": "https://edge02.cdn.omxx.net/live/ar/ma/xx/2m/index.m3u8",
   "playback_url": "",
   "playback_kind": "",
   "live_video_id": "",
-  "error": "",
+  "error": "ffmpeg exited: [tcp @ 0x55c6474472c0] Connection to tcp://edge02.cdn.omxx.net:443 failed: Connection refused [in#0 @ 0x55c647443c40] Error opening input: Connection refused Error opening input file https://edge02.cdn.omxx.net/live/ar/ma/xx/2m/index.m3u8. Error opening input files: Connection refused ",
   "started_at": "2026-12-28T23:02:15Z",
   "ends_at": "2026-12-29T04:32:15Z",
   "duration_seconds": 19800,
-  "elapsed_seconds": 1,
-  "updated_at": "2026-12-28T23:02:16Z"
+  "elapsed_seconds": 10,
+  "updated_at": "2026-12-28T23:02:25Z"
 }
