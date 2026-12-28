@@ -273,6 +273,25 @@ function parseRtmpTarget(raw) {
   return { key: s, ingest: `${FB_RTMP_DEFAULT}/${s}`, host: 'live-api-s.facebook.com', full: false };
 }
 
+
+/* ---------------- automatic stream key from a Facebook token ---------------- */
+
+async function createLiveVideo(token) {
+  if (!token) return { ok: false, error: 'no token' };
+  try {
+    const url = 'https://graph.facebook.com/v19.0/me/live_videos?status=LIVE_NOW'
+      + '&fields=id,stream_url,secure_stream_url,permalink_url'
+      + '&access_token=' + encodeURIComponent(token);
+    const r = await fetch(url, { method: 'POST' });
+    const j = await r.json();
+    if (j.error) return { ok: false, error: j.error.message || 'graph error', code: j.error.code };
+    const ingest = j.secure_stream_url || j.stream_url || '';
+    return { ok: true, id: j.id || null, ingest, permalink: j.permalink_url || null };
+  } catch (err) {
+    return { ok: false, error: String((err && err.message) || err) };
+  }
+}
+
 const AR_ERRORS = [
   [/FB_STREAM_KEY is not configured/i, 'مفتاح البث ديال فيسبوك ما مسجلش. دخلو ف الإعدادات (Facebook Live Stream Key).'],
   [/invalid or missing target|invalid target/i, 'مفتاح البث اللي دخلتيه ماشي صالح. عاود كوبي الرابط كامل من Live Producer.'],
@@ -282,6 +301,7 @@ const AR_ERRORS = [
   [/Connection refused|timed out|Name or service not known|No route to host|Network is unreachable/i, 'ما قدرناش نوصلو للمصدر. تحقق من الرابط ومن الإنترنت.'],
   [/Failed to connect|Server error|I\/O error|rtmp/i, 'فيسبوك رفض الاتصال. تحقق من مفتاح البث ومن أن Live Producer مفتوح.'],
   [/no live video found on this token|OAuthException|access token/i, ''],
+  [/توكن|publish_video|permission/i, 'حساب فيسبوك ما عندوش صلاحية النشر. عاود دخل بحسابك من التطبيق.'],
 ];
 
 function arError(msg) {
@@ -407,7 +427,23 @@ async function startJob(state, ch, settings, durationSeconds) {
   const fbToken = settings.fb_access_token || '';
   const streamKey = settings.fb_stream_key || '';
   const linkMode = isFacebookLink(ch.source);
-  const target = parseRtmpTarget(streamKey);
+  let target = parseRtmpTarget(streamKey);
+  if (!linkMode && !target.key && fbToken) {
+    // No pasted key, but there is a Facebook token: ask Facebook to open a live
+    // video and hand back the RTMP target, key included.
+    const live = await createLiveVideo(fbToken);
+    if (live.ok && live.ingest) {
+      target = parseRtmpTarget(live.ingest);
+      ch.live_video_id = live.id || null;
+      ch.permalink = live.permalink || null;
+      addLog(state, ch.id, 'INFO', 'Facebook returned a live stream key automatically');
+    } else {
+      ch.status = 'error';
+      ch.last_error = 'ما قدرناش نجيبو مفتاح البث من فيسبوك: ' + (live.error || '');
+      addLog(state, ch.id, 'ERROR', ch.last_error);
+      return { started: false, error: ch.last_error };
+    }
+  }
   if (!linkMode && !target.key) {
     ch.status = 'error';
     ch.last_error = 'FB_STREAM_KEY is not configured in settings or environment';
