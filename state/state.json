@@ -1,23 +1,14 @@
 {
- "channels": [
-  {
-   "id": "ch_31cc832b",
-   "name": "auto key test",
-   "source": "https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8",
-   "fb_url": null,
-   "fb_url_hls": null,
-   "fb_url_dash": null,
-   "status": "error",
-   "last_error": "ما قدرناش نجيبو مفتاح البث من فيسبوك. تحقق من صلاحية التوكن (publish_video) ومن أن الحساب كيقدر يبث مباشر.",
-   "expires_at": null,
-   "bytes_pushed": 0,
-   "updated_at": "2026-12-28T21:30:08.877Z",
-   "created_at": "2026-12-28T21:30:08.877Z",
-   "mode": "push"
-  }
- ],
+ "channels": [],
  "settings": "nz0CYtX3Q96x64TmODrBTgoeq1Zd5d95/5/GBxI4YPKkaSTuS7mft05Vrrl91m5oxRTVNysk51L69dQ7mzrgjmkdcyIPh7+0Ws3eATgU97KdgujHvlLeE9jWDGsycJE=",
  "logs": [
+  {
+   "id": 7,
+   "channel_id": "ch_31cc832b",
+   "level": "INFO",
+   "message": "Deleted channel 'auto key test'",
+   "created_at": "2026-12-28T21:30:13.579Z"
+  },
   {
    "id": 6,
    "channel_id": "ch_31cc832b",
