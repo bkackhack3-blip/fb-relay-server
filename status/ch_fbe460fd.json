@@ -1,0 +1,17 @@
+{
+  "job_id": "job_43f6bb8e8330",
+  "channel_id": "ch_fbe460fd",
+  "run_id": "52389140822",
+  "run_url": "https://github.com/bkackhack3-blip/fb-relay-server/actions/runs/52389140822",
+  "phase": "starting",
+  "source_url": "https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8",
+  "playback_url": "",
+  "playback_kind": "",
+  "live_video_id": "",
+  "error": "",
+  "started_at": "2026-12-28T21:27:46Z",
+  "ends_at": "2026-12-29T02:57:46Z",
+  "duration_seconds": 19800,
+  "elapsed_seconds": 0,
+  "updated_at": "2026-12-28T21:27:46Z"
+}
