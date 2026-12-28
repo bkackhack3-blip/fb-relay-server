@@ -1,0 +1,17 @@
+{
+  "job_id": "job_5fddc586aa57",
+  "channel_id": "ch_67f8177f",
+  "run_id": "52405023929",
+  "run_url": "https://github.com/bkackhack3-blip/fb-relay-server/actions/runs/52405023929",
+  "phase": "starting",
+  "source_url": "https://n-2-2.eu.cdn-redge.media/livehls/oeu/mt/live/2m_monde/live.livx/playlist.m3u8",
+  "playback_url": "",
+  "playback_kind": "",
+  "live_video_id": "",
+  "error": "",
+  "started_at": "2026-12-28T23:06:08Z",
+  "ends_at": "2026-12-29T04:36:08Z",
+  "duration_seconds": 19800,
+  "elapsed_seconds": 0,
+  "updated_at": "2026-12-28T23:06:08Z"
+}
